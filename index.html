@@ -445,6 +445,50 @@
         gap: 10px;
       }
 
+      .category-manager {
+        display: grid;
+        gap: 12px;
+        margin-top: 18px;
+        padding-top: 18px;
+        border-top: 1px solid #dce3d5;
+      }
+
+      .category-form {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) auto;
+        gap: 10px;
+      }
+
+      .category-list {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px;
+      }
+
+      .category-chip {
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+        min-height: 34px;
+        border: 1px solid #d8e0d1;
+        border-radius: 999px;
+        padding: 4px 6px 4px 12px;
+        background: #fbfcf8;
+        color: #334033;
+        font-size: 13px;
+        font-weight: 700;
+      }
+
+      .category-chip button {
+        display: grid;
+        width: 24px;
+        height: 24px;
+        place-items: center;
+        border: 0;
+        border-radius: 999px;
+        background: #edf2e9;
+        color: #526050;
+      }
       .status-text {
         margin-top: 14px;
         color: #3c6936;
@@ -563,6 +607,7 @@
         const monthId = id("task");
         const weekId = id("task");
         return {
+          categories: ["工作", "学习", "生活"],
           tasks: [
             {
               id: monthId,
@@ -616,13 +661,22 @@
           if (!saved) return initialState();
           const parsed = JSON.parse(saved);
           if (!Array.isArray(parsed.tasks) || !Array.isArray(parsed.reviews)) return initialState();
+          parsed.categories = normalizeCategories(parsed.categories, parsed.tasks);
+          parsed.preferences = parsed.preferences || { activeView: "today" };
           return parsed;
         } catch {
           return initialState();
         }
       }
 
+      function normalizeCategories(categories, tasks) {
+        const source = Array.isArray(categories) ? categories : [];
+        const fromTasks = Array.isArray(tasks) ? tasks.map((task) => task.category).filter(Boolean) : [];
+        return [...new Set([...source, ...fromTasks].map((item) => String(item).trim()).filter(Boolean))];
+      }
+
       function saveState() {
+        state.categories = normalizeCategories(state.categories, state.tasks);
         state.preferences.activeView = activeView;
         localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
       }
@@ -645,6 +699,22 @@
         render("已恢复为初始示例数据。");
       }
 
+
+      function addCategory() {
+        const input = document.querySelector("#new-category");
+        const name = input?.value.trim();
+        if (!name) return;
+        state.categories = normalizeCategories([...(state.categories || []), name], state.tasks);
+        input.value = "";
+        saveState();
+        render("分类已新增。");
+      }
+
+      function deleteCategory(category) {
+        state.categories = (state.categories || []).filter((item) => item !== category);
+        saveState();
+        render("分类已删除，已有任务不会被删除。");
+      }
       function levelLabel(level) {
         return { day: "每日", week: "每周", month: "每月" }[level];
       }
@@ -684,6 +754,11 @@
       function addTask(level) {
         const title = document.querySelector(`#${level}-title`).value.trim();
         if (!title) return;
+        const selectedCategory = document.querySelector(`#${level}-category`)?.value || "";
+        if (!selectedCategory) {
+          alert("暂无可用分类，请先创建分类。");
+          return;
+        }
         const now = new Date().toISOString();
         state.tasks.unshift({
           id: id("task"),
@@ -693,7 +768,7 @@
           period: periodForLevel(level),
           completed: false,
           priority: document.querySelector(`#${level}-priority`).value,
-          category: document.querySelector(`#${level}-category`).value.trim() || "未分类",
+          category: selectedCategory,
           startTime: level === "day" ? document.querySelector(`#${level}-start`).value : "",
           endTime: level === "day" ? document.querySelector(`#${level}-end`).value : "",
           parentId: document.querySelector(`#${level}-parent`)?.value || "",
@@ -830,6 +905,14 @@
         return `<div class="stat"><span>${label}</span><strong>${value}</strong></div>`;
       }
 
+      function categorySelectHtml(level) {
+        const categories = state.categories || [];
+        if (!categories.length) {
+          return `<select id="${level}-category" disabled><option value="">暂无分类，请先创建分类</option></select>`;
+        }
+        return `<select id="${level}-category">${categories.map((category) => `<option value="${escapeHtml(category)}">${escapeHtml(category)}</option>`).join("")}</select>`;
+      }
+
       function plannerHtml(level) {
         const period = periodForLevel(level);
         const currentStats = stats(level, period);
@@ -850,7 +933,7 @@
               <form class="task-form" onsubmit="event.preventDefault(); addTask('${level}');">
                 <div class="form-row">
                   <label><span>任务标题</span><input id="${level}-title" placeholder="新增${levelLabel(level)}任务"></label>
-                  <label><span>分类</span><input id="${level}-category" value="工作"></label>
+                  <label><span>分类</span>${categorySelectHtml(level)}</label>
                 </div>
                 <div class="form-row">
                   <label><span>优先级</span><select id="${level}-priority"><option value="high">高</option><option value="medium" selected>中</option><option value="low">低</option></select></label>
@@ -947,6 +1030,16 @@
                 <button class="secondary-button" onclick="document.querySelector('#import-file').click()">导入 JSON</button>
                 <button class="ghost-button" onclick="resetDemo()">恢复示例</button>
                 <input id="import-file" type="file" accept="application/json" onchange="importData(this)" hidden>
+              </div>
+              <div class="category-manager">
+                <div class="section-head"><h3>分类管理</h3><span>${(state.categories || []).length} 个</span></div>
+                <form class="category-form" onsubmit="event.preventDefault(); addCategory();">
+                  <input id="new-category" placeholder="输入新分类名称">
+                  <button class="secondary-button" type="submit">新增分类</button>
+                </form>
+                <div class="category-list">
+                  ${(state.categories || []).length ? (state.categories || []).map((category) => `<span class="category-chip">${escapeHtml(category)}<button onclick='deleteCategory(${JSON.stringify(category)})' title="删除分类">×</button></span>`).join("") : `<div class="empty-state">暂无分类，请先创建分类</div>`}
+                </div>
               </div>
               ${status ? `<p class="status-text">${status}</p>` : ""}
             </div>
